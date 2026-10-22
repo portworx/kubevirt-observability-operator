@@ -89,6 +89,13 @@ func (r *VMReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Re
 		}
 	}
 
+	if osFamily == osdetect.Linux || osFamily == osdetect.Windows {
+		if err := r.ensureMonitoringSSHSecretInNamespace(ctx, vm.Namespace); err != nil {
+			r.Recorder.Eventf(vm, corev1.EventTypeWarning, "MonitoringSecretError", "Failed to ensure monitoring secret: %v", err)
+			return r.mark(ctx, vm, api.StatusPending, "monitoring-secret-error")
+		}
+	}
+
 	if err := r.ensureNamespaceMonitoringLabel(ctx, vm.Namespace); err != nil {
 		r.Recorder.Eventf(vm, corev1.EventTypeWarning, "NamespaceLabelFailed", "Failed to label namespace for monitoring: %v", err)
 		return ctrl.Result{}, err
@@ -123,12 +130,6 @@ func (r *VMReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Re
 		"vm", vm.Name,
 	)
 
-	if osFamily == osdetect.Linux || osFamily == osdetect.Windows {
-		if err := r.ensureMonitoringSSHSecretInNamespace(ctx, vm.Namespace); err != nil {
-			r.Recorder.Eventf(vm, corev1.EventTypeWarning, "MonitoringSecretError", "Failed to ensure monitoring secret: %v", err)
-			return r.mark(ctx, vm, api.StatusPending, "monitoring-secret-error")
-		}
-	}
 	if err := r.ensureGrafanaLokiReadRBAC(ctx, vm.Namespace); err != nil {
 		r.Recorder.Eventf(vm, corev1.EventTypeWarning, "GrafanaLokiRBACFailed", "Failed to ensure Grafana Loki RBAC: %v", err)
 		return ctrl.Result{}, err

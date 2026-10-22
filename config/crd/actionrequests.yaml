@@ -1,0 +1,233 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: actionrequests.kubevirt-observability.io
+spec:
+  group: kubevirt-observability.io
+  scope: Namespaced
+
+  names:
+    plural: actionrequests
+    singular: actionrequest
+    kind: ActionRequest
+    listKind: ActionRequestList
+    shortNames:
+      - kvoaction
+      - kvoactions
+
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+
+      subresources:
+        status: {}
+
+      additionalPrinterColumns:
+        - name: Action
+          type: string
+          jsonPath: .spec.actionName
+
+        - name: Type
+          type: string
+          jsonPath: .spec.execution.type
+
+        - name: Scope
+          type: string
+          jsonPath: .spec.scope
+
+        - name: Phase
+          type: string
+          jsonPath: .status.phase
+
+        - name: Alert
+          type: string
+          jsonPath: .spec.occurrence.alertName
+
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
+
+      schema:
+        openAPIV3Schema:
+          type: object
+
+          properties:
+            apiVersion:
+              type: string
+
+            kind:
+              type: string
+
+            metadata:
+              type: object
+
+            spec:
+              type: object
+              required:
+                - actionName
+                - scope
+                - timeoutSeconds
+                - occurrence
+                - execution
+
+              properties:
+                actionName:
+                  type: string
+                  minLength: 1
+
+                scope:
+                  type: string
+                  enum:
+                    - resource
+                    - cluster
+
+                timeoutSeconds:
+                  type: integer
+                  format: int64
+                  minimum: 1
+
+                occurrence:
+                  type: object
+                  required:
+                    - alertName
+                    - fingerprint
+                    - startsAt
+
+                  properties:
+                    alertName:
+                      type: string
+                      minLength: 1
+
+                    fingerprint:
+                      type: string
+                      minLength: 1
+
+                    startsAt:
+                      type: string
+                      format: date-time
+
+                    namespace:
+                      type: string
+
+                    vmName:
+                      type: string
+
+                execution:
+                  type: object
+                  required:
+                    - type
+
+                  properties:
+                    type:
+                      type: string
+                      enum:
+                        - job
+                        - crd
+
+                    job:
+                      type: object
+                      properties:
+                        image:
+                          type: string
+
+                        command:
+                          type: array
+                          items:
+                            type: string
+
+                        args:
+                          type: array
+                          items:
+                            type: string
+
+                        serviceAccountName:
+                          type: string
+
+                        env:
+                          type: object
+                          additionalProperties:
+                            type: string
+
+                    crd:
+                      type: object
+                      properties:
+                        apiVersion:
+                          type: string
+
+                        kind:
+                          type: string
+
+                        namespace:
+                          type: string
+
+                        template:
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+
+                        completion:
+                          type: object
+                          properties:
+                            field:
+                              type: string
+
+                            successValues:
+                              type: array
+                              items:
+                                type: string
+
+                            failureValues:
+                              type: array
+                              items:
+                                type: string
+
+            status:
+              type: object
+
+              properties:
+                phase:
+                  type: string
+                  enum:
+                    - Pending
+                    - Running
+                    - Succeeded
+                    - Failed
+                    - TimedOut
+                    - Skipped
+
+                queuedAt:
+                  type: string
+                  format: date-time
+
+                eligibleAfter:
+                  type: string
+                  format: date-time
+
+                startedAt:
+                  type: string
+                  format: date-time
+
+                completedAt:
+                  type: string
+                  format: date-time
+
+                execution:
+                  type: object
+                  properties:
+                    apiVersion:
+                      type: string
+
+                    kind:
+                      type: string
+
+                    namespace:
+                      type: string
+
+                    name:
+                      type: string
+
+                reason:
+                  type: string
+
+                message:
+                  type: string

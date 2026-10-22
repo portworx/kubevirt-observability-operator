@@ -45,7 +45,20 @@ func (i *Installer) Install(
 		return fmt.Errorf("apply namespace.yaml: %w", err)
 	}
 
-	// 2. Dynamic secrets required by the operator.
+	// 2. ActionRequest CRD. The CRD must exist before the action
+	// controller starts processing durable action requests.
+	if err := i.applyFile(
+		ctx,
+		cfg,
+		"crd/actionrequests.yaml",
+	); err != nil {
+		return fmt.Errorf(
+			"apply crd/actionrequests.yaml: %w",
+			err,
+		)
+	}
+
+	// 3. Dynamic secrets required by the operator.
 	if err := ensureSSHSecrets(
 		ctx,
 		i.kube,
@@ -69,7 +82,7 @@ func (i *Installer) Install(
 		)
 	}
 
-	// 3. Operator ServiceAccount.
+	// 4. Operator ServiceAccount.
 	if err := i.applyFile(
 		ctx,
 		cfg,
@@ -81,7 +94,7 @@ func (i *Installer) Install(
 		)
 	}
 
-	// 4. Operator RBAC.
+	// 5. Operator RBAC.
 	if err := i.applyFile(
 		ctx,
 		cfg,
@@ -93,7 +106,7 @@ func (i *Installer) Install(
 		)
 	}
 
-	// 5. Webhook Service.
+	// 6. Webhook Service.
 	if err := i.applyFile(
 		ctx,
 		cfg,
@@ -114,7 +127,7 @@ func (i *Installer) Install(
 		return err
 	}
 
-	// 6. Operator Deployment.
+	// 7. Operator Deployment.
 	// The image placeholder from deployment.yaml is replaced in applyObject().
 	if err := i.applyFile(
 		ctx,
@@ -127,7 +140,7 @@ func (i *Installer) Install(
 		)
 	}
 
-	// 7. Mutating webhook.
+	// 8. Mutating webhook.
 	if err := i.applyFile(
 		ctx,
 		cfg,
@@ -139,7 +152,7 @@ func (i *Installer) Install(
 		)
 	}
 
-	// 8. Prove that the operator actually became ready.
+	// 9. Prove that the operator actually became ready.
 	if err := i.WaitForReady(
 		ctx,
 		cfg,

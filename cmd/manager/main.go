@@ -16,9 +16,10 @@ import (
 	crwebhook "sigs.k8s.io/controller-runtime/pkg/webhook"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
+	routev1 "github.com/openshift/api/route/v1"
+	"github.com/portworx/kubevirt-observability-operator/api/v1alpha1"
 	"github.com/portworx/kubevirt-observability-operator/controllers"
 	"github.com/portworx/kubevirt-observability-operator/webhook"
-	routev1 "github.com/openshift/api/route/v1"
 )
 
 func main() {
@@ -35,6 +36,7 @@ func main() {
 
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
+	utilruntime.Must(v1alpha1.AddToScheme(scheme))
 	utilruntime.Must(kubevirtv1.AddToScheme(scheme))
 	utilruntime.Must(monitoringv1.AddToScheme(scheme))
 	utilruntime.Must(routev1.AddToScheme(scheme))
@@ -52,6 +54,16 @@ func main() {
 		LeaderElectionID: "vm-observability-operator.kubevirt-observability.io",
 	})
 	if err != nil {
+		os.Exit(1)
+	}
+
+	if err := (&controllers.ActionRequestReconciler{
+		Client: mgr.GetClient(),
+	}).SetupWithManager(mgr); err != nil {
+		ctrl.Log.Error(
+			err,
+			"unable to create ActionRequest controller",
+		)
 		os.Exit(1)
 	}
 
