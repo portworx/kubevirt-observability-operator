@@ -42,6 +42,15 @@ func (s *Store) ReleaseCompleted(
 		return fmt.Errorf("%w: ActionRequest is not terminal", ErrReleaseNotSafe)
 	}
 
+	// CRD executions use independent terminal-state verification.
+	// Never release admission while the underlying CRD is running.
+	if ar.Spec.Execution.Type == actionsv1alpha1.ActionTypeCRD {
+		if err := s.verifyCompletedCRD(ctx, ar); err != nil {
+			return err
+		}
+		return s.Release(ctx, request)
+	}
+
 	if ar.Status.Execution == nil ||
 		ar.Status.Execution.Kind != "Job" ||
 		ar.Status.Execution.APIVersion != batchv1.SchemeGroupVersion.String() {
