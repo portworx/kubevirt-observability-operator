@@ -46,6 +46,9 @@ func main() {
 			os.Args[2:],
 		)
 
+	case "actions":
+		err = runActions(ctx, os.Args[2:])
+
 	case "version":
 		fmt.Printf(
 			"kvoctl %s\ncommit: %s\nbuild date: %s\n",
@@ -159,6 +162,7 @@ Commands:
   preflight    Check cluster prerequisites
   deploy       Deploy the KubeVirt Observability Platform
   onboard      Integrate existing VMs with KubeVirt Observability
+  actions      Manage configurable alert actions
   version      Print kvoctl version information
 
 Examples:

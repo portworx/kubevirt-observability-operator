@@ -87,7 +87,7 @@ func decodeState(cm *corev1.ConfigMap) (State, error) {
 		)
 	}
 
-	validated := State{}
+	validated := State{Active: []Admission{}}
 
 	for _, admission := range state.Active {
 		if admission.Namespace == "" ||

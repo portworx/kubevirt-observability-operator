@@ -1,0 +1,34 @@
+actions:
+  - name: collect-portworx-diags
+    enabled: true
+
+    match:
+      alertNames:
+        - WindowsVMEvent129Detected
+        - VMIOErrorDetected
+
+    type: crd
+    scope: cluster
+
+    cooldown: 15m
+    timeout: 20m
+
+    crd:
+      apiVersion: portworx.io/v1
+      kind: PortworxDiag
+      namespace: portworx
+
+      template:
+        spec:
+          portworx:
+            generateCore: false
+            podDiags: true
+            nodes:
+              all: true
+
+      completion:
+        field: status.phase
+        successValues:
+          - Completed
+        failureValues:
+          - Failed
