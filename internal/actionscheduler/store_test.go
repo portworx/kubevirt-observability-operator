@@ -373,3 +373,43 @@ func TestStoreFailsClosedWhenConfigMapMissing(t *testing.T) {
 		t.Fatalf("expected ConfigMap to remain missing, got %v", err)
 	}
 }
+
+func TestAcquireFailsClosedWithoutInitializedStore(t *testing.T) {
+	ctx := context.Background()
+	store := newTestStore(t)
+
+	// Remove the ConfigMap created by the shared test fixture.
+	// Acquire must fail closed when admission state is absent.
+	existingCM := &corev1.ConfigMap{}
+	if err := store.Client.Get(ctx, store.key(), existingCM); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Client.Delete(ctx, existingCM); err != nil {
+		t.Fatal(err)
+	}
+
+	request := Admission{
+		Namespace: "test",
+		Name:      "collect-portworx-diags",
+		UID:       "uid-123",
+		Scope:     ScopeCluster,
+	}
+
+	err := store.Acquire(ctx, request)
+	if !errors.Is(err, ErrStoreNotInitialized) {
+		t.Fatalf(
+			"expected ErrStoreNotInitialized, got %v",
+			err,
+		)
+	}
+
+	cm := &corev1.ConfigMap{}
+	err = store.Client.Get(ctx, store.key(), cm)
+
+	if !apierrors.IsNotFound(err) {
+		t.Fatalf(
+			"Acquire unexpectedly created admission ConfigMap: %v",
+			err,
+		)
+	}
+}

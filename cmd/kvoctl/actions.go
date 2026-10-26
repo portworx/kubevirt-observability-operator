@@ -7,7 +7,10 @@ import (
 	"os"
 	"text/tabwriter"
 
+	actionsv1alpha1 "github.com/portworx/kubevirt-observability-operator/api/v1alpha1"
 	"github.com/portworx/kubevirt-observability-operator/internal/actions"
+	"github.com/portworx/kubevirt-observability-operator/internal/actionscheduler"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -21,6 +24,14 @@ func runActions(ctx context.Context, args []string) error {
 
 	scheme := runtime.NewScheme()
 	if err := corev1.AddToScheme(scheme); err != nil {
+		return err
+	}
+
+	if err := batchv1.AddToScheme(scheme); err != nil {
+		return err
+	}
+
+	if err := actionsv1alpha1.AddToScheme(scheme); err != nil {
 		return err
 	}
 
@@ -90,6 +101,19 @@ func runActions(ctx context.Context, args []string) error {
 		configured, err := actions.LoadConfig(*file)
 		if err != nil {
 			return err
+		}
+
+		if len(configured.Actions) > 0 {
+			scheduler := &actionscheduler.Store{
+				Client: k8sClient,
+			}
+
+			if err := scheduler.Initialize(ctx); err != nil {
+				return fmt.Errorf(
+					"initialize action admission scheduler: %w",
+					err,
+				)
+			}
 		}
 
 		for _, action := range configured.Actions {
