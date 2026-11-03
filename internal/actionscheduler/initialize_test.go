@@ -29,11 +29,14 @@ func newInitializationStore(t *testing.T, objects ...client.Object) *Store {
 		}
 	}
 
+	k8sClient := fake.NewClientBuilder().
+		WithScheme(scheme).
+		WithObjects(objects...).
+		Build()
+
 	return &Store{
-		Client: fake.NewClientBuilder().
-			WithScheme(scheme).
-			WithObjects(objects...).
-			Build(),
+		Client:    k8sClient,
+		APIReader: k8sClient,
 		Namespace: DefaultNamespace,
 	}
 }

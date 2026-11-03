@@ -198,7 +198,7 @@ func TestReleaseCompletedCRD(t *testing.T) {
 				WithStatusSubresource(ar, diag).
 				Build()
 
-			store := &Store{Client: k8sClient}
+			store := &Store{Client: k8sClient, APIReader: k8sClient}
 
 			if err := store.Initialize(ctx); err != nil {
 				t.Fatal(err)

@@ -19,6 +19,12 @@ func (s *Store) Bootstrap(ctx context.Context) error {
 		return fmt.Errorf("scheduler client is not configured")
 	}
 
+	if s.APIReader == nil {
+		return fmt.Errorf(
+			"admission startup requires an uncached APIReader",
+		)
+	}
+
 	configStore := &actions.Store{
 		Client: s.Client,
 	}
@@ -31,7 +37,7 @@ func (s *Store) Bootstrap(ctx context.Context) error {
 	key := s.key()
 	cm := &corev1.ConfigMap{}
 
-	err = s.Client.Get(
+	err = s.APIReader.Get(
 		ctx,
 		types.NamespacedName{
 			Namespace: key.Namespace,

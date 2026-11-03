@@ -105,7 +105,8 @@ func runActions(ctx context.Context, args []string) error {
 
 		if len(configured.Actions) > 0 {
 			scheduler := &actionscheduler.Store{
-				Client: k8sClient,
+				Client:    k8sClient,
+				APIReader: k8sClient,
 			}
 
 			if err := scheduler.Initialize(ctx); err != nil {

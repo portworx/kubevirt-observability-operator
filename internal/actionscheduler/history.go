@@ -9,9 +9,15 @@ import (
 )
 
 func (s *Store) checkExecutionHistory(ctx context.Context) error {
+	if s == nil || s.APIReader == nil {
+		return fmt.Errorf(
+			"execution history requires an uncached APIReader",
+		)
+	}
+
 	requests := &actionsv1alpha1.ActionRequestList{}
 
-	if err := s.Client.List(ctx, requests); err != nil {
+	if err := s.APIReader.List(ctx, requests); err != nil {
 		return fmt.Errorf("list ActionRequests: %w", err)
 	}
 
@@ -25,7 +31,7 @@ func (s *Store) checkExecutionHistory(ctx context.Context) error {
 
 	jobs := &batchv1.JobList{}
 
-	if err := s.Client.List(ctx, jobs); err != nil {
+	if err := s.APIReader.List(ctx, jobs); err != nil {
 		return fmt.Errorf("list Jobs: %w", err)
 	}
 
@@ -54,6 +60,10 @@ func (s *Store) checkExecutionHistory(ctx context.Context) error {
 				job.Name,
 			)
 		}
+	}
+
+	if err := s.checkPortworxDiagHistory(ctx); err != nil {
+		return err
 	}
 
 	return nil

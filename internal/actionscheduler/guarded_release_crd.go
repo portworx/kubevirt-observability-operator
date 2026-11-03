@@ -35,7 +35,15 @@ func (s *Store) verifyCompletedCRD(
 	obj.SetAPIVersion(ref.APIVersion)
 	obj.SetKind(ref.Kind)
 
-	if err := s.Client.Get(
+	reader := s.APIReader
+
+	if reader == nil {
+
+		reader = s.Client
+
+	}
+
+	if err := reader.Get(
 		ctx,
 		types.NamespacedName{
 			Namespace: ref.Namespace,

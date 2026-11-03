@@ -25,10 +25,16 @@ func (s *Store) Initialize(ctx context.Context) error {
 		return fmt.Errorf("admission store client is not configured")
 	}
 
+	if s.APIReader == nil {
+		return fmt.Errorf(
+			"admission startup requires an uncached APIReader",
+		)
+	}
+
 	cm := &corev1.ConfigMap{}
 	key := s.key()
 
-	err := s.Client.Get(ctx, key, cm)
+	err := s.APIReader.Get(ctx, key, cm)
 	switch {
 	case err == nil:
 		_, err := decodeState(cm)
@@ -41,10 +47,16 @@ func (s *Store) Initialize(ctx context.Context) error {
 		return fmt.Errorf("read admission store: %w", err)
 	}
 
+	if s.APIReader == nil {
+		return fmt.Errorf(
+			"execution history requires an uncached APIReader",
+		)
+	}
+
 	// A missing store is safe to initialize only when there is
 	// no existing execution history.
 	requests := &actionsv1alpha1.ActionRequestList{}
-	if err := s.Client.List(ctx, requests); err != nil {
+	if err := s.APIReader.List(ctx, requests); err != nil {
 		return fmt.Errorf("list ActionRequests: %w", err)
 	}
 
@@ -59,7 +71,7 @@ func (s *Store) Initialize(ctx context.Context) error {
 	// Check Jobs by owner reference rather than relying exclusively
 	// on labels, because older Jobs may not have current labels.
 	jobs := &batchv1.JobList{}
-	if err := s.Client.List(ctx, jobs); err != nil {
+	if err := s.APIReader.List(ctx, jobs); err != nil {
 		return fmt.Errorf("list Jobs: %w", err)
 	}
 
@@ -90,6 +102,10 @@ func (s *Store) Initialize(ctx context.Context) error {
 				job.Name,
 			)
 		}
+	}
+
+	if err := s.checkPortworxDiagHistory(ctx); err != nil {
+		return fmt.Errorf("check CRD execution history: %w", err)
 	}
 
 	raw, err := encodeState(State{Active: []Admission{}})

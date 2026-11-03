@@ -28,6 +28,7 @@ const actionJobContainerName = "action"
 type ActionRequestReconciler struct {
 	client.Client
 	Scheduler *actionscheduler.Store
+	APIReader client.Reader
 }
 
 func (r *ActionRequestReconciler) Reconcile(
@@ -44,6 +45,10 @@ func (r *ActionRequestReconciler) Reconcile(
 		return ctrl.Result{}, err
 	}
 
+	if actionRequest.DeletionTimestamp != nil {
+		return r.reconcileActionRequestDeletion(ctx, actionRequest)
+	}
+
 	switch actionRequest.Status.Phase {
 	case actionsv1alpha1.ActionRequestSucceeded,
 		actionsv1alpha1.ActionRequestFailed,
@@ -57,8 +62,21 @@ func (r *ActionRequestReconciler) Reconcile(
 		return ctrl.Result{}, nil
 	}
 
+	if actionRequest.Spec.Execution.Type == actionsv1alpha1.ActionTypeCRD {
+		if actionRequest.Spec.Execution.CRD == nil {
+			return ctrl.Result{}, fmt.Errorf(
+				"CRD execution configuration is missing",
+			)
+		}
+
+		return r.reconcileCRD(ctx, actionRequest)
+	}
+
 	if actionRequest.Spec.Execution.Type != actionsv1alpha1.ActionTypeJob {
-		return ctrl.Result{}, nil
+		return ctrl.Result{}, fmt.Errorf(
+			"unsupported ActionRequest execution type %q",
+			actionRequest.Spec.Execution.Type,
+		)
 	}
 
 	if actionRequest.Spec.Execution.Job == nil {

@@ -40,6 +40,7 @@ var ErrStoreNotInitialized = errors.New(
 
 type Store struct {
 	Client    client.Client
+	APIReader client.Reader
 	Namespace string
 	Name      string
 }
@@ -119,6 +120,24 @@ func decodeState(cm *corev1.ConfigMap) (State, error) {
 	if len(validated.Active) != len(state.Active) {
 		return State{}, fmt.Errorf(
 			"admission state contains duplicate entries",
+		)
+	}
+
+	validated.Creation = state.Creation
+
+	if err := ValidateCreationMetadata(validated); err != nil {
+		return State{}, fmt.Errorf(
+			"invalid creation metadata: %w",
+			err,
+		)
+	}
+
+	validated.CreationClaims = state.CreationClaims
+
+	if err := ValidateCreationClaims(validated); err != nil {
+		return State{}, fmt.Errorf(
+			"invalid creation claims: %w",
+			err,
 		)
 	}
 

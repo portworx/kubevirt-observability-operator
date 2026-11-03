@@ -21,6 +21,16 @@ type Admission struct {
 
 type State struct {
 	Active []Admission
+
+	// Creation tracks durable creation phases for admitted
+	// ActionRequests. Missing metadata represents a legacy
+	// reservation with an unknown execution state.
+	Creation map[string]CreationPhase `json:"Creation,omitempty"`
+	// CreationClaims records the identity of the reconciler attempt
+	// authorized to initiate external resource creation.
+	//
+	// Missing entries are treated as unknown ownership.
+	CreationClaims map[string]string `json:"CreationClaims,omitempty"`
 }
 
 var ErrConflict = errors.New("action admission conflict")
@@ -73,9 +83,13 @@ func (s *State) Admit(request Admission) error {
 
 func (s *State) Release(namespace, name, uid string) {
 	active := s.Active[:0]
+	removed := false
 
 	for _, entry := range s.Active {
-		if entry.Namespace == namespace && entry.Name == name && entry.UID == uid {
+		if entry.Namespace == namespace &&
+			entry.Name == name &&
+			entry.UID == uid {
+			removed = true
 			continue
 		}
 
@@ -83,4 +97,17 @@ func (s *State) Release(namespace, name, uid string) {
 	}
 
 	s.Active = active
+
+	// Remove creation metadata and claim ownership only
+	// when the exact admission has been removed.
+	if removed {
+		key := CreationKey(Admission{
+			Namespace: namespace,
+			Name:      name,
+			UID:       uid,
+		})
+
+		delete(s.Creation, key)
+		delete(s.CreationClaims, key)
+	}
 }

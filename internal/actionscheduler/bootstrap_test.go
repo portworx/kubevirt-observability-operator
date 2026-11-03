@@ -34,10 +34,13 @@ func newBootstrapTestStore(t *testing.T) *Store {
 		}
 	}
 
+	k8sClient := fake.NewClientBuilder().
+		WithScheme(scheme).
+		Build()
+
 	return &Store{
-		Client: fake.NewClientBuilder().
-			WithScheme(scheme).
-			Build(),
+		Client:    k8sClient,
+		APIReader: k8sClient,
 		Namespace: DefaultNamespace,
 	}
 }
