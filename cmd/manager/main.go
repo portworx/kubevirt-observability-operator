@@ -21,6 +21,7 @@ import (
 	routev1 "github.com/openshift/api/route/v1"
 	"github.com/portworx/kubevirt-observability-operator/api/v1alpha1"
 	"github.com/portworx/kubevirt-observability-operator/controllers"
+	"github.com/portworx/kubevirt-observability-operator/internal/actionreceiver"
 	"github.com/portworx/kubevirt-observability-operator/internal/actionscheduler"
 	"github.com/portworx/kubevirt-observability-operator/webhook"
 )
@@ -116,6 +117,31 @@ func main() {
 
 	_ = mgr.AddHealthzCheck("healthz", healthz.Ping)
 	_ = mgr.AddReadyzCheck("readyz", healthz.Ping)
+
+	// Register the authenticated HTTPS action receiver.
+	// The receiver runs on every manager replica. ActionRequest
+	// persistence handles duplicate Alertmanager deliveries.
+	actionDispatcher := &actionreceiver.KubernetesDispatcher{
+		Client:    mgr.GetClient(),
+		APIReader: mgr.GetAPIReader(),
+	}
+
+	actionServer := &actionreceiver.Server{
+		Dispatcher: actionDispatcher,
+	}
+
+	if err := mgr.Add(actionServer); err != nil {
+		ctrl.Log.Error(err, "unable to register action receiver")
+		os.Exit(1)
+	}
+
+	if err := mgr.AddReadyzCheck(
+		"action-receiver",
+		actionServer.Ready,
+	); err != nil {
+		ctrl.Log.Error(err, "unable to register action receiver readiness")
+		os.Exit(1)
+	}
 
 	if err := mgr.Start(ctrl.SetupSignalHandler()); err != nil {
 		os.Exit(1)

@@ -45,6 +45,19 @@ func (i *Installer) Install(
 		return fmt.Errorf("apply namespace.yaml: %w", err)
 	}
 
+	// Provision the action receiver authentication Secret before
+	// deploying the operator. Preserve credentials on upgrades.
+	if err := ensureActionReceiverAuth(
+		ctx,
+		i.kube,
+		cfg.Namespace,
+	); err != nil {
+		return fmt.Errorf(
+			"ensure action receiver authentication: %w",
+			err,
+		)
+	}
+
 	// 2. ActionRequest CRD. The CRD must exist before the action
 	// controller starts processing durable action requests.
 	if err := i.applyFile(
@@ -127,7 +140,29 @@ func (i *Installer) Install(
 		return err
 	}
 
-	// 7. Operator Deployment.
+	// 7. Action receiver Service.
+	// OpenShift generates a separate serving certificate for this Service.
+	if err := i.applyFile(
+		ctx,
+		cfg,
+		"action-receiver-service.yaml",
+	); err != nil {
+		return fmt.Errorf(
+			"apply action-receiver-service.yaml: %w",
+			err,
+		)
+	}
+
+	if err := i.waitForServingCertificate(
+		ctx,
+		cfg,
+		"kubevirt-observability-action-receiver-certs",
+		2*time.Minute,
+	); err != nil {
+		return err
+	}
+
+	// 8. Operator Deployment.
 	// The image placeholder from deployment.yaml is replaced in applyObject().
 	if err := i.applyFile(
 		ctx,
@@ -140,7 +175,7 @@ func (i *Installer) Install(
 		)
 	}
 
-	// 8. Mutating webhook.
+	// 9. Mutating webhook.
 	if err := i.applyFile(
 		ctx,
 		cfg,
@@ -707,6 +742,20 @@ func (i *Installer) waitForWebhookCertificate(
 	cfg Config,
 	timeout time.Duration,
 ) error {
+	return i.waitForServingCertificate(
+		ctx,
+		cfg,
+		WebhookSecret,
+		timeout,
+	)
+}
+
+func (i *Installer) waitForServingCertificate(
+	ctx context.Context,
+	cfg Config,
+	secretName string,
+	timeout time.Duration,
+) error {
 	waitCtx, cancel := context.WithTimeout(
 		ctx,
 		timeout,
@@ -722,9 +771,9 @@ func (i *Installer) waitForWebhookCertificate(
 		select {
 		case <-waitCtx.Done():
 			return fmt.Errorf(
-				"timeout waiting for webhook certificate Secret %s/%s",
+				"timeout waiting for serving certificate Secret %s/%s",
 				cfg.Namespace,
-				WebhookSecret,
+				secretName,
 			)
 
 		case <-ticker.C:
@@ -733,7 +782,7 @@ func (i *Installer) waitForWebhookCertificate(
 				Secrets(cfg.Namespace).
 				Get(
 					waitCtx,
-					WebhookSecret,
+					secretName,
 					metav1.GetOptions{},
 				)
 
@@ -743,7 +792,7 @@ func (i *Installer) waitForWebhookCertificate(
 				}
 
 				return fmt.Errorf(
-					"get webhook certificate Secret: %w",
+					"get serving certificate Secret: %w",
 					err,
 				)
 			}
