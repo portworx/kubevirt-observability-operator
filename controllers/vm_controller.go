@@ -89,6 +89,13 @@ func (r *VMReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Re
 		}
 	}
 
+	if osFamily == osdetect.Linux || osFamily == osdetect.Windows {
+		if err := r.ensureMonitoringSSHSecretInNamespace(ctx, vm.Namespace); err != nil {
+			r.Recorder.Eventf(vm, corev1.EventTypeWarning, "MonitoringSecretError", "Failed to ensure monitoring secret: %v", err)
+			return r.mark(ctx, vm, api.StatusPending, "monitoring-secret-error")
+		}
+	}
+
 	if err := r.ensureNamespaceMonitoringLabel(ctx, vm.Namespace); err != nil {
 		r.Recorder.Eventf(vm, corev1.EventTypeWarning, "NamespaceLabelFailed", "Failed to label namespace for monitoring: %v", err)
 		return ctrl.Result{}, err
@@ -123,12 +130,6 @@ func (r *VMReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Re
 		"vm", vm.Name,
 	)
 
-	if osFamily == osdetect.Linux || osFamily == osdetect.Windows {
-		if err := r.ensureMonitoringSSHSecretInNamespace(ctx, vm.Namespace); err != nil {
-			r.Recorder.Eventf(vm, corev1.EventTypeWarning, "MonitoringSecretError", "Failed to ensure monitoring secret: %v", err)
-			return r.mark(ctx, vm, api.StatusPending, "monitoring-secret-error")
-		}
-	}
 	if err := r.ensureGrafanaLokiReadRBAC(ctx, vm.Namespace); err != nil {
 		r.Recorder.Eventf(vm, corev1.EventTypeWarning, "GrafanaLokiRBACFailed", "Failed to ensure Grafana Loki RBAC: %v", err)
 		return ctrl.Result{}, err
@@ -161,11 +162,11 @@ func (r *VMReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Re
 				return r.mark(ctx, vm, api.StatusSkipped, "unknown-os")
 			}
 		}
-		if ann["kubevirt-observability.io/bootstrap-started-at"] == "" {
+		if ann[api.AnnBootstrapStartedAt] == "" {
 
 			base := vm.DeepCopy()
 
-			ann["kubevirt-observability.io/bootstrap-started-at"] =
+			ann[api.AnnBootstrapStartedAt] =
 				time.Now().UTC().Format(time.RFC3339)
 
 			vm.SetAnnotations(ann)
@@ -284,7 +285,7 @@ func (r *VMReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Re
 						ctx,
 						vm,
 						api.StatusPending,
-						"bootstrap-in-progress",
+						api.ReasonBootstrapInProgress,
 					)
 				}
 
@@ -1173,6 +1174,7 @@ func (r *VMReconciler) syncMetricsScrapeResources(
 	}
 
 	bootstrapState := "unknown"
+	windowsGuestReachable := false
 
 	if osFamily == osdetect.Windows {
 
@@ -1190,6 +1192,15 @@ func (r *VMReconciler) syncMetricsScrapeResources(
 
 			if stateErr == nil {
 				bootstrapState = state
+				windowsGuestReachable = true
+
+				// Start the bootstrap clock only once the guest is
+				// reachable, so storage delays and boot time do not
+				// eat into the configured timeout. Also record the
+				// VMI UID so a restart mid-bootstrap can be detected.
+				if err := r.ensureBootstrapStartMarker(ctx, vm, string(vmi.UID)); err != nil {
+					return ctrl.Result{}, err
+				}
 			}
 		}
 	}
@@ -1214,8 +1225,35 @@ func (r *VMReconciler) syncMetricsScrapeResources(
 			break
 
 		case "unknown":
+			if osFamily == osdetect.Windows && !windowsGuestReachable {
+				// Guest not yet reachable (SSH timeout / VM still booting
+				// / storage delay). Do not start the bootstrap clock and
+				// do not treat this as a timeout.
+				return r.mark(ctx, vm, api.StatusPending, api.ReasonWaitingForGuest)
+			}
+
+			if osFamily == osdetect.Windows {
+				switch decideBootstrapRecovery(
+					vm,
+					string(vmi.UID),
+					bootstrapTimeout(),
+					maxBootstrapRecoveryAttempts(),
+					bootstrapRecoveryCoolDown(),
+				) {
+				case recoveryContinueWaiting:
+					return r.mark(ctx, vm, api.StatusPending, api.ReasonBootstrapInProgress)
+				case recoveryTrigger:
+					if err := r.triggerWindowsBootstrapRecovery(ctx, vm); err != nil {
+						return ctrl.Result{}, err
+					}
+					return r.mark(ctx, vm, api.StatusPending, api.ReasonBootstrapRecoveryInProgress)
+				case recoveryExhausted:
+					return r.mark(ctx, vm, api.StatusPending, api.ReasonBootstrapRecoveryFailed)
+				}
+			}
+
 			if !bootstrapTimedOut(vm, 10*time.Minute) {
-				return r.mark(ctx, vm, api.StatusPending, "bootstrap-in-progress")
+				return r.mark(ctx, vm, api.StatusPending, api.ReasonBootstrapInProgress)
 			}
 
 			// timeout exceeded
@@ -1238,13 +1276,14 @@ func (r *VMReconciler) syncMetricsScrapeResources(
 			vm.Annotations = map[string]string{}
 		}
 
-		firstReady := vm.Annotations["kubevirt-observability.io/bootstrap-ready"] != "true"
+		firstReady := vm.Annotations[api.AnnBootstrapReady] != "true"
 
 		delete(vm.Annotations, api.AnnAlloyError)
 		delete(vm.Annotations, api.AnnReason)
 
 		vm.Annotations[api.AnnRemediationRequired] = "false"
-		vm.Annotations["kubevirt-observability.io/bootstrap-ready"] = "true"
+		vm.Annotations[api.AnnBootstrapReady] = "true"
+		delete(vm.Annotations, api.AnnBootstrapRecoveryAttempts)
 
 		if err := r.Patch(ctx, vm, client.MergeFrom(base)); err != nil {
 			return ctrl.Result{}, err
@@ -1815,7 +1854,7 @@ func bootstrapTimedOut(
 		return false
 	}
 
-	started := ann["kubevirt-observability.io/bootstrap-started-at"]
+	started := ann[api.AnnBootstrapStartedAt]
 	if started == "" {
 		return false
 	}
@@ -1826,4 +1865,79 @@ func bootstrapTimedOut(
 	}
 
 	return time.Since(t) > timeout
+}
+
+// ensureBootstrapStartMarker records the bootstrap start timestamp and the
+// current VMI UID on the VM. The timestamp is written only once; the UID is
+// kept in sync with the currently attached VMI so a restart during bootstrap
+// can be detected without being mistaken for a terminal failure.
+func (r *VMReconciler) ensureBootstrapStartMarker(
+	ctx context.Context,
+	vm *kubevirtv1.VirtualMachine,
+	vmiUID string,
+) error {
+	if vm.Annotations == nil {
+		vm.Annotations = map[string]string{}
+	}
+
+	needStart := vm.Annotations[api.AnnBootstrapStartedAt] == ""
+	needUID := vmiUID != "" && vm.Annotations[api.AnnBootstrapVMIUID] == ""
+
+	if !needStart && !needUID {
+		return nil
+	}
+
+	base := vm.DeepCopy()
+
+	if needStart {
+		vm.Annotations[api.AnnBootstrapStartedAt] =
+			time.Now().UTC().Format(time.RFC3339)
+	}
+	if needUID {
+		vm.Annotations[api.AnnBootstrapVMIUID] = vmiUID
+	}
+
+	return r.Patch(ctx, vm, client.MergeFrom(base))
+}
+
+// triggerWindowsBootstrapRecovery flips the VM into the existing SSH
+// remediation path, bumps the attempt counter and records an event. It does
+// not perform the remediation itself; the next reconcile picks up
+// AnnRemediationRequired=true and runs the regular Windows remediation flow
+// (which installs windows_exporter and, via reconcileAlloyIfEnabled, Alloy).
+func (r *VMReconciler) triggerWindowsBootstrapRecovery(
+	ctx context.Context,
+	vm *kubevirtv1.VirtualMachine,
+) error {
+	lockKey := string(vm.UID)
+	if !acquireRemediationLock(lockKey) {
+		return nil
+	}
+	defer releaseRemediationLock(lockKey)
+
+	base := vm.DeepCopy()
+
+	if vm.Annotations == nil {
+		vm.Annotations = map[string]string{}
+	}
+
+	attempts := recoveryAttempts(vm) + 1
+	vm.Annotations[api.AnnBootstrapRecoveryAttempts] = fmt.Sprintf("%d", attempts)
+	vm.Annotations[api.AnnRemediationRequired] = "true"
+	vm.Annotations[api.AnnRemediationReason] = api.ReasonBootstrapRecoveryInProgress
+	delete(vm.Annotations, api.AnnRemediationCompleted)
+
+	if err := r.Patch(ctx, vm, client.MergeFrom(base)); err != nil {
+		return err
+	}
+
+	r.Recorder.Eventf(
+		vm,
+		corev1.EventTypeWarning,
+		"BootstrapRecoveryTriggered",
+		"Triggering Windows bootstrap recovery (attempt %d/%d)",
+		attempts,
+		maxBootstrapRecoveryAttempts(),
+	)
+	return nil
 }

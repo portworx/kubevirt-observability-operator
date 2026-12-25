@@ -30,8 +30,18 @@ const (
 	AnnLoggingStatus                = "kubevirt-observability.io/logging-status"
 	AnnLinuxSSHUser                 = "kubevirt-observability.io/linux-ssh-user"
 	AnnWindowsSSHEnabled            = "kubevirt-observability.io/windows-ssh-enabled"
+	AnnBootstrapStartedAt           = "kubevirt-observability.io/bootstrap-started-at"
+	AnnBootstrapVMIUID              = "kubevirt-observability.io/bootstrap-vmi-uid"
+	AnnBootstrapRecoveryAttempts    = "kubevirt-observability.io/bootstrap-recovery-attempts"
+	AnnBootstrapReady               = "kubevirt-observability.io/bootstrap-ready"
 	WindowsBootstrapDoneMarker      = `C:\kubevirt-observability\bootstrap.done`
 	WindowsBootstrapFailedMarker    = `C:\kubevirt-observability\bootstrap.failed`
+
+	ReasonWaitingForGuest             = "waiting-for-guest"
+	ReasonBootstrapInProgress         = "bootstrap-in-progress"
+	ReasonBootstrapTimeout            = "bootstrap-timeout"
+	ReasonBootstrapRecoveryInProgress = "bootstrap-recovery-in-progress"
+	ReasonBootstrapRecoveryFailed     = "bootstrap-recovery-failed"
 
 	StatusPending = "pending"
 	StatusReady   = "ready"
